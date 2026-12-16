@@ -8,6 +8,7 @@ use App\Models\RentalBrand;
 use App\Models\MotorRentel;
 use Illuminate\Http\Request;
 use App\Exports\ExportMotorRentel;
+use App\Exports\MotorRentelTemplateExport;
 use Illuminate\Support\Facades\DB;
 use App\Http\Controllers\Controller;
 use Brian2694\Toastr\Facades\Toastr;
@@ -18,6 +19,7 @@ use App\Repositories\Admin\EmployeeRepository;
 use App\Repositories\Admin\PaymentRentalRepository;
 use App\Models\permissions;
 use App\Models\FormRental;
+use App\Services\MotorRentelImportService;
 
 // use Excel;
 
@@ -127,7 +129,8 @@ class MotorRentelController extends Controller
                 'data' => $data
             ]);
         }
-        return view('motor_rentels.index', compact('permission'));
+        $formRentals = FormRental::where("status", 0)->with(['rentalRate', 'fields', 'createdBy'])->get();
+        return view('motor_rentels.index', compact('permission','formRentals'));
     }
 
     public function formCreate(Request $request) {
@@ -258,7 +261,7 @@ class MotorRentelController extends Controller
         ]);
     }
 
-    public function import(Request $request)
+    public function import_old(Request $request)
     {
         $file = $request->file('file');
         
@@ -470,7 +473,7 @@ class MotorRentelController extends Controller
             return redirect()->back();
         }
     }
-   public function upload(Request $request)
+    public function upload(Request $request)
     {
         // 1. Validation លើ File និង Request ID (កំណត់ 3MB = 3072 KB)
         $request->validate([
@@ -609,5 +612,62 @@ class MotorRentelController extends Controller
             Toastr::error('Delete fail.', 'Error');
             return redirect()->back();
         }
+    }
+    
+    // ទាញ Template: ?forms[]=1&forms[]=2 (ទទេ = គ្រប់ Form)
+    public function importTemplate(Request $request)
+    {
+        $ids = array_map('intval', array_filter((array) $request->query('forms', [])));
+
+        $entries = collect(MotorRentelImportService::sheetMap())
+            ->filter(fn ($e) => empty($ids) || in_array($e['form']->id, $ids, true))
+            ->values()
+            ->all();
+
+        abort_if(empty($entries), 404, 'No form found.');
+
+        return Excel::download(new MotorRentelTemplateExport($entries), 'motor_rentel_template.xlsx');
+    }
+
+    public function import(Request $request, MotorRentelImportService $service)
+    {
+        $request->validate([
+            'file' => ['required', 'file', 'mimes:xlsx,xls', 'max:5120'],
+        ]);
+
+        // ឆែកឈ្មោះ Sheet (Form) + ឈ្មោះ column + ទិន្នន័យ មុន (មិន insert)
+        $result = $service->read($request->file('file'));
+
+        if (!empty($result['errors'])) {
+            return response()->json([
+                'status'  => 422,
+                'message'   => 'Import validation failed.',
+                'errors'    => $result['errors'],
+                'not_found' => $result['not_found'],     // បុគ្គលិកដែលមិនត្រូវនឹងតារាង users
+            ], 422);
+        }
+
+        try {
+            DB::transaction(function () use ($result) {          // ទាំងអស់ ឬគ្មាន
+                foreach ($result['records'] as $item) {
+                    MotorRentel::create([
+                        'employee_id'    => $item['user_id'],               // users.id ដែល service រកឃើញរួច
+                        'form_rental'    => json_encode($item['forms']),   // បញ្ជី Form ទាំងអស់របស់បុគ្គលិកនេះ
+                        'payment_status' => 'new',
+                        'status'         => 1,
+                        'created_by'     => Auth::id(),
+                    ]);
+                }
+            });
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json(['status' => 500, 'message' => 'មានបញ្ហាក្នុងការ Import ទិន្នន័យ!'], 500);
+        }
+
+        return response()->json([
+            'status'  => 200,
+            'message' => count($result['records']) . ' employees imported successfully.',
+        ]);
     }
 }

@@ -42,6 +42,7 @@
                                 </div>
                             </div>
                             <div class="submit-section">
+                                <a href="{{ url('leaves/type') }}" class="btn btn-secondary">@lang('lang.cancel')</a>
                                 <button class="btn btn-primary submit-btn">@lang('lang.submit')</button>
                             </div>
                         </form>

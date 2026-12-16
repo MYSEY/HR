@@ -300,6 +300,7 @@ return[
     "duration_term"=>"Duration Term",
 	"degree"=>"Degree",
 	"download"=>"Download",
+	"download_template"=>"Download Template",
     "detail_motor_rentel"=>"Detail motor & tablet information",
     "default_day"=>"Default Day",
     "districts"=>"Districts",

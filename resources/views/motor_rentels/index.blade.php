@@ -91,11 +91,11 @@
                     </ul>
                 </div>
                 <div class="col-auto float-end ms-auto">
-                    {{-- @if ($permission->is_import == "1")
-                        <a href="#" class="btn add-btn" data-toggle="modal" id="import_new_motor_rentel"><i class="fa fa-plus"></i>@lang('lang.import')</a>
-                    @endif --}}
+                    @if ($permission->is_import == "1")
+                        <button class="btn add-btn" data-bs-toggle="modal" data-bs-target="#import_motor">@lang('lang.import')</button>
+                    @endif
                     @if ($permission->is_create == "1")
-                    <a href="{{url('motor-rentel/form')}}" class="btn add-btn"><i class="fa fa-plus"></i> @lang('lang.add_new')</a>
+                        <a href="{{url('motor-rentel/form')}}" class="btn add-btn me-1"><i class="fa fa-plus"></i> @lang('lang.add_new')</a>
                     @endif
                 </div>
             </div>
@@ -214,6 +214,7 @@
     @include('motor_rentels.print_signed_contract')
     @include('motor_rentels.print_signed_contract_tablet')
     @include('motor_rentels.modal_upload_contract')
+    @include('motor_rentels.import_modal')
     @include('components.loading-modal')
 @endsection
 
