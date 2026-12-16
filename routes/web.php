@@ -380,6 +380,9 @@ Route::middleware(['auth:sanctum'])->group(function(){
 
     Route::get('motor-rentel/form', [MotorRentelController::class,'formCreate']);
     Route::get('motor-rentel/form-edit/{id}', [MotorRentelController::class,'formEdit']);
+    // *** upload *** //
+    Route::get('motor-rentel/import-template', [MotorRentelController::class, 'importTemplate']);
+    Route::post('motor-rentel/import', [MotorRentelController::class, 'import']);
 
 
     Route::post('rental-brand/update', [RentalBrandController::class, 'update'])->name('rental-brand.update-custom');

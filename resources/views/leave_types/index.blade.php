@@ -12,7 +12,10 @@
                 </div>
                 <div class="col-auto float-end ms-auto">
                     @if (permissionAccess("m8-s5","is_create")->value == "1")
-                        <a href="#" class="btn add-btn" data-bs-toggle="modal" data-bs-target="#add_leave_type"><i class="fa fa-plus"></i> @lang('lang.add_new')</a>
+                        @if (in_array(Auth::user()->RolePermission, ['developer']))
+                            <a href="{{url('admin/generat/leaves')}}" class="btn add-btn" ><i class="fa fa-plus"></i> @lang('lang.generate_leave_all_employee')</a>
+                        @endif
+                        <a href="#" class="btn add-btn me-1" data-bs-toggle="modal" data-bs-target="#add_leave_type"><i class="fa fa-plus"></i> @lang('lang.add_new')</a>
                     @endif
                 </div>
             </div>
