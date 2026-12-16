@@ -39,7 +39,7 @@ class ListsSheet implements FromArray, WithTitle, ShouldAutoSize, WithStyles
                     $r++;
                 }
 
-                $this->ranges[$e['name']][$f->id] = "'Rental Brands'!\$D\$" . $start . ':$D$' . ($r - 1);
+                $this->ranges[$e['name']][$f->id] = "'Lists'!\$D\$" . $start . ':$D$' . ($r - 1);
             }
         }
     }
@@ -56,7 +56,7 @@ class ListsSheet implements FromArray, WithTitle, ShouldAutoSize, WithStyles
 
     public function title(): string
     {
-        return 'Rental Brands';
+        return 'Lists';
     }
 
     public function array(): array
