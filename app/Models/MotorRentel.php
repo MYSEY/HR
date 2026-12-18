@@ -125,7 +125,7 @@ class MotorRentel extends Model
                                 $from = isset($rate->from) ? (int) $rate->from : 0;
                                 $to   = isset($rate->to)   ? (int) $rate->to   : 999;
 
-                                $matchAge = ($motorAge > $from && $motorAge <= $to);
+                                $matchAge = ($motorAge >= $from && $motorAge <= $to);
 
                                 return $matchPosition && $matchAge;
                             });

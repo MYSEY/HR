@@ -18,6 +18,7 @@ return new class extends Migration
             $table->integer('group_id');
             $table->string('name');
             $table->string('type');
+            $table->tinyInteger('company_policy')->nullable();
             $table->integer('position_id')->nullable();
             $table->integer('from')->nullable();
             $table->integer('to')->nullable();

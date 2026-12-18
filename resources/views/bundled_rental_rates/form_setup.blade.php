@@ -5,6 +5,7 @@
     $groupName    = $groupName ?? '';
     $first        = $groupedRates->first(); 
     $curType      = ($first['type'] ?? null) ?: 'motorcycle';
+    $isComPol     = isset($first['company_policy']) ? (int) $first['company_policy'] : null;
     $transferDate = !empty($first['transfer_date']) ? \Carbon\Carbon::parse($first['transfer_date'])->format('Y-m-d') : '';
     $typeGroups = [
         'vehicles'     => ['motorcycle', 'car', 'tuk_tuk', 'truck', 'bicycle'],
@@ -57,6 +58,15 @@
                                 @endforeach
                             </optgroup>
                         @endforeach
+                    </select>
+                    <div class="e">@lang('lang.please_fill')</div>
+                </div>
+                <div class="f">
+                    <label class="lbl">@lang('lang.company_policies') <span class="text-danger">*</span></label>
+                    <select class="form-control data_required company_policy" name="company_policy">
+                        <option value="" disabled @selected($isComPol === null)>--- @lang('lang.select') ---</option>
+                        <option value="0" @selected($isComPol === 0)>@lang('lang.no')</option>
+                        <option value="1" @selected($isComPol === 1)>@lang('lang.yes')</option>
                     </select>
                     <div class="e">@lang('lang.please_fill')</div>
                 </div>
