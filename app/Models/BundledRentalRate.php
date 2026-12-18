@@ -17,6 +17,7 @@ class BundledRentalRate extends Model
     protected $fillable = [
         'group_id',
         'name',
+        'company_policy',
         'type',
         'position_id',
         'from',

@@ -3,50 +3,48 @@
 namespace App\Http\Controllers\Admins;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
-use App\Models\permissions;
-use Illuminate\Support\Facades\Auth;
-use App\Models\Position;
 use App\Models\BundledRentalRate;
-use Illuminate\Support\Facades\DB;
-use Spatie\Activitylog\Models\Activity;
+use App\Models\permissions;
+use App\Models\Position;
 use Brian2694\Toastr\Facades\Toastr;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException as ValidationValidationException;
-use Nette\Schema\ValidationException;
+use Illuminate\Validation\ValidationException;   // ← Laravel (ដក Nette\Schema\ValidationException ចេញ)
 
 class BundledRentalRateController extends Controller
 {
-    function groutId(){
-       $lastInId = BundledRentalRate::orderBy('group_id', 'DESC')->first();
-        return $lastInId;
-    }
     /**
-     * Display a listing of the resource.
-     *
-     * @return \Illuminate\Http\Response
+     * type => របៀបបញ្ចូលទិន្នន័យ (ត្រូវនឹង SECTION ក្នុង JS)
+     * បន្ថែម type ថ្មីត្រង់នេះ នៅពេល UI គាំទ្រ
      */
-     
+    private const MODE = [
+        'motorcycle'     => 'rates',      // ច្រើនជួរ: from, to, currency, amount, positions
+        'tablet'         => 'amount',     // currency + amount
+        'leave'          => 'leave',      // leave_day
+        'staff_transfer' => 'transfer',   // transfer_day
+    ];
+
     public function index()
     {
-        $permission = permissions::where('role_id',Auth::user()->role_id)->where("url", "bundled-rental-rate")->first();
+        $permission = permissions::where('role_id', Auth::user()->role_id)->where("url", "bundled-rental-rate")->first();
         if (!$permission || $permission->is_view != "1") {
             return view('upgrade.access_page');
         }
+
         $positionNames = Position::pluck('name_english', 'id');   // [id => name]
-    
-        $rows = BundledRentalRate::orderByDesc('group_id')
-            ->orderBy('from')
-            ->orderBy('to')
-            ->get();
+
+        $rows = BundledRentalRate::orderByDesc('group_id')->orderBy('from')->orderBy('to')->get();
+
         $groups = $rows->groupBy('group_id')->map(function ($g) use ($positionNames) {
             $first = $g->first();
-    
+
             $rates = $g->groupBy(fn ($i) => ($i->from ?? 'N') . '_' . ($i->to ?? 'N') . '_' . ($i->currency ?? 'USD') . '_' . (float) $i->amount)
                 ->map(function ($x) use ($positionNames) {
                     $f = $x->first();
-    
+
                     return [
                         'from'      => $f->from,
                         'to'        => $f->to,
@@ -57,26 +55,31 @@ class BundledRentalRateController extends Controller
                     ];
                 })
                 ->sortBy('from')->values();
-    
+
             return [
-                'id'            => $first->group_id,
-                'name'          => $first->name,
-                'type'          => $first->type ?: 'motorcycle',
-                'rates'         => $rates,
-                'leave_day'     => $first->leave_day,
-                'transfer_day' => $first->transfer_day,
-                'created_at'    => $first->created_at,
+                'id'             => $first->group_id,
+                'name'           => $first->name,
+                'type'           => $first->type ?: 'motorcycle',
+                'company_policy' => (bool) $first->company_policy,
+                'rates'          => $rates,
+                'leave_day'      => $first->leave_day,
+                'transfer_day'   => $first->transfer_day,
+                'created_at'     => $first->created_at,
             ];
         })->values();
-    
+
         return view('bundled_rental_rates.index', compact('groups', 'permission'));
     }
-    public function formCreate() {
+
+    public function formCreate()
+    {
         $positions = Position::get();
-        return view('bundled_rental_rates.form_setup', compact(['positions']));
+
+        return view('bundled_rental_rates.form_setup', compact('positions'));
     }
-    public function formEdit($id) {
-        // 1. ទាញយក Rates ទាំងអស់តាម group_id ហើយ Sort តាម from និង to ពីតូចទៅធំ
+
+    public function formEdit($id)
+    {
         $rates = BundledRentalRate::where('group_id', $id)
             ->orderBy('from', 'asc')
             ->orderBy('to', 'asc')
@@ -86,290 +89,243 @@ class BundledRentalRateController extends Controller
             return redirect()->back()->with('error', 'Data not found');
         }
 
-        // 2. Group ទិន្នន័យតាម combination នៃ (from, to, currency, amount)
         $groupedRates = $rates->groupBy(function ($item) {
-            $from = $item->from ?? 'NULL';
-            $to = $item->to ?? 'NULL';
-            $currency = $item->currency ?? 'USD';
-            $amount = (float) $item->amount;
-
-            return "{$from}_{$to}_{$currency}_{$amount}";
+            return ($item->from ?? 'NULL') . '_' . ($item->to ?? 'NULL') . '_' . ($item->currency ?? 'USD') . '_' . (float) $item->amount;
         })->map(function ($group) {
             $first = $group->first();
 
             return [
-                'from'          => $first->from,
-                'to'            => $first->to,
-                'currency'      => $first->currency,
-                'amount'        => $first->amount,
-                'position_ids'  => $group->pluck('position_id')->filter()->values()->toArray(),
-                'type'          => $first->type,
-                'transfer_day' => $first->transfer_day,
-                'leave_day'     => $first->leave_day,
+                'from'              => $first->from,
+                'to'                => $first->to,
+                'company_policy'    => $first->company_policy,
+                'currency'          => $first->currency,
+                'amount'            => $first->amount,
+                'position_ids'      => $group->pluck('position_id')->filter()->values()->toArray(),
+                'type'              => $first->type,
+                'transfer_day'      => $first->transfer_day,
+                'leave_day'         => $first->leave_day,
             ];
-        })->sortBy('from')->values(); // 💡 ធានា Sort ម្តងទៀតបន្ទាប់ពី Group តាម 'from'
+        })->sortBy('from')->values();
 
-        $groupName = $rates->first()->name ?? '';
-        $positions = Position::all();
+        $groupName     = $rates->first()->name ?? '';
+        $companyPolicy = (bool) ($rates->first()->company_policy ?? false);     // ← ថ្មី: ផ្ញើទៅ Blade
+        $positions     = Position::all();
 
-        return view('bundled_rental_rates.form_setup', compact('id', 'groupName', 'groupedRates', 'positions'));
-    }
-    /**
-     * Show the form for creating a new resource.
-     *
-     * @return \Illuminate\Http\Response
-     */
-    public function create()
-    {
-        //
+        return view('bundled_rental_rates.form_setup', compact('id', 'groupName', 'companyPolicy', 'groupedRates', 'positions'));
     }
 
+    public function create() {}
+    public function show($id) {}
+    public function edit($id) {}
+
     /**
-     * Store a newly created resource in storage.
-     *
-     * @param  \Illuminate\Http\Request  $request
-     * @return \Illuminate\Http\Response
+     * Create payload:
+     * { type, company_policy (true/false), datas: [{ name, type, from, to, currency, amount, id_positions, leave_day, transfer_day }] }
      */
     public function store(Request $request)
     {
-        // ១. ប្រមូល Position IDs ទាំងអស់ពី Request តែម្តង
-        $allPositionIds = collect($request->datas)->pluck('id_positions')->flatten()->unique()->toArray();
+        $type = $request->input('type');
 
-        // ២. Query ទាញយក Data ស្រាប់ពី DB តែ ១ ដងគត់ (Single Query)
-        $existingRates = BundledRentalRate::whereIn('position_id', $allPositionIds)->get();
+        $request->validate(array_merge([
+            'type'           => ['required', Rule::in(array_keys(self::MODE))],
+            'datas'          => ['required', 'array', 'min:1'],
+            'datas.*.name'   => ['required', 'string', 'max:255'],
+        ], $this->typeRules($type, 'datas', 'id_positions')));
 
-        $duplicateErrors = [];
-        $insertData = [];
+        $items  = $request->input('datas', []);
+        $policy = $request->boolean('company_policy');
 
-        // ៣. Loop ឆែក Memory (គ្មាន Query ទៅ DB ក្នុង Loop ទៀតទេ)
-        if(self::groutId()){
-            $group_id = self::groutId()->group_id + 1;
-        }else{
-            $group_id = 1;
-        }
-        foreach ($request->datas as $value) {
-            $name   = $value['name'];
-            if ($request->type == "motorcycle") {
-                $from = $value['from'];
-                $to   = $value['to'];
-                if (isset($value['id_positions']) && is_array($value['id_positions']) && count($value['id_positions']) > 0) {
-                    foreach ($value['id_positions'] as $positionId) {
-                        // ឆែក Overlap លើ Collection ក្នុង PHP Memory (លឿនបំផុត)
-                        $isDuplicate = $existingRates->where('position_id', $positionId)
-                            ->filter(function ($item) use ($from, $to) {
-                                return ($item->from <= $to) && ($item->to >= $from);
-                            })->isNotEmpty();
+        $this->assertYearRange($items, 'datas');
 
-                        if ($isDuplicate) {
-                            $postion_name = Position::where("id", $positionId)->first();
-                            $duplicateErrors[] = "Position: [{$postion_name->name_english}] មានរួចហើយនៅចន្លោះពី {$from} ដល់ {$to}!";
-                        } else {
-                            // រៀបចំ Data សម្រាប់ Bulk Insert
-                            $insertData[] = [
-                                'group_id'    => $group_id,
-                                'name'        => $name,
-                                'position_id' => $positionId,
-                                'from'        => $from,
-                                'to'          => $to,
-                                'currency'    => $value['currency'],
-                                'amount'      => $value['amount'],
-                                'created_by'  => Auth::id(),
-                                'created_at'  => now(),
-                                'updated_at'  => now(),
-                            ];
-                        }
-                    }
-                }else{
-                    $insertData[] = [
-                        'group_id'    => $group_id,
-                        'type'        => $request->type,
-                        'name'        => $name,
-                        'from'        => $from ?? null,
-                        'to'          => $to ?? null,
-                        'currency'    => $value['currency'],
-                        'amount'      => $value['amount'],
-                        'created_by'  => Auth::id(),
-                        'created_at'  => now(),
-                    ];
-                }
-            }else if($request->type == "leave"){
-                $insertData[] = [
-                    'group_id'    => $group_id,
-                    'name'        => $name,
-                    'type'        => $request->type,
-                    'leave_day'    => $value['leave_day'],
-                    'created_by'  => Auth::id(),
-                    'created_at'  => now(),
-                ];
-            }else if($request->type == "staff_transfer"){
-                $insertData[] = [
-                    'group_id'      => $group_id,
-                    'name'          => $name,
-                    'type'          => $request->type,
-                    'transfer_day' => $value['transfer_day'],
-                    'created_by'    => Auth::id(),
-                    'created_at'    => now(),
-                ];
-            }
-        }
-
-        // ៤. បើមាន duplicate តែ ១ គឺ Reject ទាំងអស់
-        if (count($duplicateErrors) > 0) {
+        // ឆែក Position ស្ទួនក្នុងចន្លោះឆ្នាំ (ទាំងក្នុង request និងក្នុង DB ដែល company_policy ដូចគ្នា)
+        $errors = $this->duplicateErrors($type, $items, 'id_positions', $policy); 
+        if ($errors) {
             return response()->json([
                 'status'  => 422,
-                'message' => 'មិនអាចរក្សាទុកបានទេ ដោយសារមាន Position ស្ទួន!',
-                'errors'  => $duplicateErrors
+                'message' => 'មិនអាចរក្សាទុកបានទេ ដោយសារទិន្នន័យមានរួចហើយ!',
+                'errors'  => $errors,
             ], 422);
-        }
+        } 
 
-        // ៥. Insert ចូល DB តែ ១ ជើងគត់ (Bulk Insert)
         try {
-            DB::beginTransaction();
-            
-            BundledRentalRate::insert($insertData); // ប្រើ insert() ជំនួស create() ដើរលឿនដូចផ្លេកបន្ទោរ
-            
-            DB::commit();
+            DB::transaction(function () use ($items, $type, $policy) {
+                // group_id ថ្មី (នៅក្នុង transaction + lock ដើម្បីកុំឱ្យស្ទួនពេលមានអ្នកប្រើពីរនាក់ក្នុងពេលតែមួយ)
+                // DB::table រាប់ទាំង row ដែលបាន soft delete ដើម្បីកុំឱ្យប្រើ group_id ឡើងវិញ
+                $groupId = (int) DB::table('bundled_rental_rates')->lockForUpdate()->max('group_id') + 1;
 
-            return response()->json([
-                'status'  => 200,
-                'message' => __('lang.created_successfully'),
-            ], 200);
+                $rows = $this->buildRows($groupId, $type, $items[0]['name'], $policy, $items, 'id_positions', [
+                    'created_by' => Auth::id(),
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
 
-        } catch (\Throwable $exp) {
-            DB::rollBack();
-            return response()->json([
-                'status'  => 500,
-                'message' => $exp->getMessage(), 
-            ], 500);
+                BundledRentalRate::insert($rows);
+            });
+
+            return response()->json(['status' => 200, 'message' => __('lang.created_successfully')], 200);
+
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json(['status' => 500, 'message' => 'មានបញ្ហាក្នុងការរក្សាទុក!'], 500);   // មិនបង្ហាញសារ SQL ដល់អ្នកប្រើ
         }
     }
 
     /**
-     * Display the specified resource.
-     *
-     * @param  int  $id
-     * @return \Illuminate\Http\Response
+     * Edit payload:
+     * { group_id, name, type, company_policy (true/false), rates: [{ from, to, currency, amount, position_ids, leave_day, transfer_day }] }
      */
-    public function show($id)
-    {
-        //
-    }
-
-    /**
-     * Show the form for editing the specified resource.
-     *
-     * @param  int  $id
-     * @return \Illuminate\Http\Response
-     */
-    public function edit($id)
-    {
-        //
-    }
-
-    /**
-     * Update the specified resource in storage.
-     *
-     * @param  \Illuminate\Http\Request  $request
-     * @param  int  $id
-     * @return \Illuminate\Http\Response
-     */
-    
-    
     public function update(Request $request)
     {
         $type = $request->input('type');
-    
+
         $request->validate(array_merge([
-            'group_id' => ['required', 'exists:bundled_rental_rates,group_id'],
-            'name'     => ['required', 'string', 'max:255'],
-            'type'     => ['required', Rule::in(self::TYPES)],
-            'rates'    => ['required', 'array', 'min:1'],
+            'group_id'       => ['required', 'exists:bundled_rental_rates,group_id'],
+            'name'           => ['required', 'string', 'max:255'],
+            'type'           => ['required', Rule::in(array_keys(self::MODE))],
+            'company_policy' => ['required', 'boolean'],
+            'rates'          => ['required', 'array', 'min:1'],
         ], $this->typeRules($type, 'rates', 'position_ids')));
-    
-        $this->assertYearRange($request->input('rates', []), 'rates');
-    
-        DB::transaction(function () use ($request) {
-            $groupId = $request->input('group_id');
-    
-            BundledRentalRate::where('group_id', $groupId)->delete();
-    
-            foreach ($request->input('rates', []) as $item) {
-                $this->saveRows($groupId, $request->input('type'), $request->input('name'), $item);
-            }
-        });
-    
-        return response()->json(['status' => 200, 'message' => __('lang.the_process_has_been_successfully')]);
-    }
-    
-    private function saveRows($groupId, ?string $type, ?string $name, array $item): void
-    {
-        // ទទួលទាំង id_positions (Create) និង position_ids (Edit) ហើយមិនឱ្យ null
-        $positionIds = $item['id_positions'] ?? $item['position_ids'] ?? [];
-        $positionIds = array_values(array_filter((array) $positionIds, fn ($v) => $v !== null && $v !== ''));
- 
-        if (empty($positionIds)) {
-            $positionIds = [null];
+
+        $items   = $request->input('rates', []);
+        $policy  = $request->boolean('company_policy');
+        $groupId = (int) $request->input('group_id');
+
+        $this->assertYearRange($items, 'rates');
+
+        $errors = $this->duplicateErrors($type, $items, 'position_ids', $policy, $groupId);
+        if ($errors) {
+            return response()->json([
+                'status'  => 422,
+                'message' => 'មិនអាចរក្សាទុកបានទេ ដោយសារទិន្នន័យមានរួចហើយ!',
+                'errors'  => $errors,
+            ], 422);
         }
- 
-        foreach ($positionIds as $positionId) {
-            BundledRentalRate::create([
-                'group_id'      => $groupId,
-                'name'          => $name,
-                'type'          => $type,
-                'from'          => $item['from'] ?? null,
-                'to'            => $item['to'] ?? null,
-                'currency'      => $item['currency'] ?? null,
-                'amount'        => $item['amount'] ?? null,
-                'position_id'   => $positionId,
-                'leave_day'     => $item['leave_day'] ?? null,
-                'transfer_day'  => $item['transfer_day'] ?? null,
-            ]);
+
+        try {
+            DB::transaction(function () use ($request, $items, $type, $policy, $groupId) {
+                $old = BundledRentalRate::where('group_id', $groupId)->orderBy('id')->first();   // រក្សា created_by/created_at ដើម
+
+                BundledRentalRate::where('group_id', $groupId)->delete();
+
+                $rows = $this->buildRows($groupId, $type, $request->input('name'), $policy, $items, 'position_ids', [
+                    'created_by' => $old->created_by ?? Auth::id(),
+                    'created_at' => $old->created_at ?? now(),
+                    'updated_at' => now(),
+                ]);
+
+                BundledRentalRate::insert($rows);
+            });
+
+            return response()->json(['status' => 200, 'message' => __('lang.the_process_has_been_successfully')]);
+
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json(['status' => 500, 'message' => 'មានបញ្ហាក្នុងការរក្សាទុក!'], 500);
         }
     }
 
-    private const TYPES = [
-        'motorcycle', 'car', 'tuk_tuk', 'truck', 'bicycle',
-        'tablet', 'laptop', 'desktop', 'camera',
-        'leave', 'staff_transfer', 'other',
-    ];
-    
+    public function destroy(Request $request)
+    {
+        $request->validate(['id' => 'required']);      // id = group_id
+
+        try {
+            $deleted = DB::transaction(function () use ($request) {
+                // បើ model ប្រើ SoftDeletes ហើយចង់លុបពិត: ->forceDelete()
+                return BundledRentalRate::where('group_id', $request->id)->delete();
+            });
+
+            if ($deleted === 0) {
+                return $this->destroyResponse($request, 404, 'Data not found.');
+            }
+
+            return $this->destroyResponse($request, 200, 'Deleted successfully.');
+
+        } catch (QueryException $e) {
+            $msg = $e->getCode() === '23000' ? 'Cannot delete: this data is being used.' : 'Delete fail.';
+
+            return $this->destroyResponse($request, 409, $msg);
+
+        } catch (\Throwable $e) {
+            report($e);
+
+            return $this->destroyResponse($request, 500, 'Delete fail.');
+        }
+    }
+
+    // ---------------------------------------------------------------- helpers
+
     /**
-     * Validation តាម type
-     * $p = 'rates' (update) ឬ 'datas' (store), $pos = position_ids / id_positions
+     * Row ដែលមាន key ដូចគ្នាគ្រប់ type (BundledRentalRate::insert() ត្រូវការ key ដូចគ្នាគ្រប់ row)
+     * type ដែលគ្មាន Position (tablet/leave/staff_transfer) = ១ row ដែល position_id = null
      */
+    private function buildRows(int $groupId, string $type, ?string $name, bool $policy, array $items, string $posKey, array $audit): array
+    {
+        $rows = [];
+
+        foreach ($items as $item) {
+            $positionIds = array_values(array_filter((array) ($item[$posKey] ?? []), fn ($v) => $v !== null && $v !== ''));
+            if (empty($positionIds)) {
+                $positionIds = [null];
+            }
+
+            foreach ($positionIds as $positionId) {
+                $rows[] = [
+                    'group_id'       => $groupId,
+                    'name'           => $name,
+                    'type'           => $type,
+                    'company_policy' => $policy,
+                    'from'           => $item['from'] ?? null,
+                    'to'             => $item['to'] ?? null,
+                    'currency'       => $item['currency'] ?? null,
+                    'amount'         => $item['amount'] ?? null,
+                    'position_id'    => $positionId,
+                    'leave_day'      => $item['leave_day'] ?? null,
+                    'transfer_day'   => $item['transfer_day'] ?? null,
+                ] + $audit;
+            }
+        }
+
+        return $rows;
+    }
+
+    /** Validation តាម type ($p = 'datas' ឬ 'rates', $pos = id_positions / position_ids) */
     private function typeRules(?string $type, string $p, string $pos): array
     {
-        return match ($type) {
-            'motorcycle' => [
+        $mode = is_string($type) ? (self::MODE[$type] ?? null) : null;
+
+        return match ($mode) {
+            'rates' => [
                 "$p.*.from"     => ['required', 'integer', 'min:0'],
                 "$p.*.to"       => ['required', 'integer', 'min:0'],
                 "$p.*.currency" => ['required', Rule::in(['USD', 'KHR'])],
                 "$p.*.amount"   => ['required', 'numeric', 'min:0'],
                 "$p.*.$pos"     => ['required', 'array', 'min:1'],
             ],
-            'tablet' => [
+            'amount' => [
                 "$p.*.currency" => ['required', Rule::in(['USD', 'KHR'])],
                 "$p.*.amount"   => ['required', 'numeric', 'min:0'],
             ],
             'leave' => [
-                "$p.*.leave_day" => ['required', 'integer', 'min:1'],
+                "$p.*.leave_day" => ['required', 'numeric', 'gt:0'],               // អនុញ្ញាត 1.5
             ],
-            'staff_transfer' => [
-                "$p.*.transfer_day" => ['required', 'integer'],
+            'transfer' => [
+                "$p.*.transfer_day" => ['required', 'integer', 'between:1,31'],
             ],
             default => [],
         };
     }
-    
+
     // From Year ត្រូវតូចជាង ឬស្មើ To Year
     private function assertYearRange(array $items, string $key): void
     {
         foreach ($items as $i => $item) {
             $from = $item['from'] ?? null;
             $to   = $item['to'] ?? null;
-    
+
             if ($from !== null && $to !== null && (int) $from > (int) $to) {
-                throw ValidationValidationException::withMessages([
+                throw ValidationException::withMessages([
                     "$key.$i.to" => 'To Year must be greater than or equal to From Year.',
                 ]);
             }
@@ -377,56 +333,85 @@ class BundledRentalRateController extends Controller
     }
 
     /**
-     * Remove the specified resource from storage.
-     *
-     * @param  int  $id
-     * @return \Illuminate\Http\Response
+     * ឆែកស្ទួនគ្រប់ group (មិនកំណត់ក្នុង group_id តែមួយ)
+     *   - motorcycle        : company_policy + position_id + from/to ជាន់គ្នា → មិនឱ្យ create/update
+     *   - type ផ្សេង        : មាន type នោះក្នុង table ហើយ → មិនឱ្យ save ទៀត
+     * $ignoreGroupId = group ដែលកំពុងកែ (Update ប៉ុណ្ណោះ) ដើម្បីកុំឱ្យប៉ះទង្គិចនឹង row របស់ខ្លួនឯង
      */
-    
-    public function destroy(Request $request)
+    private function duplicateErrors(string $type, array $items, string $posKey, bool $policy, ?int $ignoreGroupId = null): array
     {
-        $request->validate(['id' => 'required']);      // id = group_id
-    
-        try {
-            $deleted = DB::transaction(function () use ($request) {
-                // លុបគ្រប់ row ក្នុង group នេះ (មិនមែនតែ row ១ តាម primary key)
-                // បើ model ប្រើ SoftDeletes ហើយចង់លុបពិត: ->forceDelete()
-                return BundledRentalRate::where('group_id', $request->id)->delete();
-            });
-    
-            if ($deleted === 0) {
-                return $this->destroyResponse($request, 404, 'Data not found.');
-            }
-    
-            return $this->destroyResponse($request, 200, 'Deleted successfully.');
-    
-        } catch (QueryException $e) {
-            // ជាធម្មតា 23000 = Foreign key (group នេះកំពុងត្រូវបានប្រើនៅកន្លែងផ្សេង)
-            $msg = $e->getCode() === '23000'
-                ? 'Cannot delete: this data is being used.'
-                : 'Delete fail.';
-    
-            return $this->destroyResponse($request, 409, $msg);
-    
-        } catch (\Throwable $e) {
-            report($e);
-    
-            return $this->destroyResponse($request, 500, 'Delete fail.');
-        }
+        return $type === 'motorcycle'
+            ? $this->overlapErrors($items, $posKey, $policy, $ignoreGroupId)
+            : $this->typeExistsErrors($type, $ignoreGroupId);
     }
-    
-    // AJAX (Swal ក្នុងទំព័របញ្ជី) → JSON ; form ធម្មតា → redirect + Toastr (ដូចកូដចាស់)
+
+    // ---------- motorcycle ----------
+    private function overlapErrors(array $items, string $posKey, bool $policy, ?int $ignoreGroupId = null): array
+    {
+        $positionIds = collect($items)->pluck($posKey)->flatten()->filter()->unique()->values();
+        if ($positionIds->isEmpty()) {
+            return [];
+        }
+
+        $existing = BundledRentalRate::where(fn ($q) => $q->where('type', 'motorcycle')->orWhereNull('type'))   // type NULL = ទិន្នន័យចាស់ (ពេលមុន store() មិនរក្សា type)
+            ->whereRaw('COALESCE(company_policy, 0) = ?', [(int) $policy])
+            ->whereIn('position_id', $positionIds)
+            ->when($ignoreGroupId, fn ($q) => $q->where('group_id', '!=', $ignoreGroupId))
+            ->get(['group_id', 'name', 'position_id', 'from', 'to']);
+
+        $names  = Position::whereIn('id', $positionIds)->pluck('name_english', 'id');
+        $errors = [];
+        $seen   = [];     // [position_id => [[from, to], ...]] ក្នុង request
+
+        foreach ($items as $item) {
+            $from = (int) ($item['from'] ?? 0);
+            $to   = (int) ($item['to'] ?? 0);
+
+            foreach ((array) ($item[$posKey] ?? []) as $pid) {
+                if ($pid === null || $pid === '') continue;
+
+                $label = $names[$pid] ?? $pid;
+
+                // ជាន់គ្នា (រួមទាំងស្មើគ្នាទាំងស្រុង) ជាមួយ group ផ្សេងក្នុង DB
+                $hit = $existing->where('position_id', $pid)
+                    ->first(fn ($r) => (int) $r->from <= $to && (int) $r->to >= $from);
+
+                if ($hit) {
+                    $errors[] = "Position: [{$label}] ឆ្នាំ {$from}–{$to} ជាន់នឹង «{$hit->name}» (ឆ្នាំ {$hit->from}–{$hit->to}) ដែលមានរួចហើយ!";
+                } elseif (collect($seen[$pid] ?? [])->contains(fn ($r) => $r[0] <= $to && $r[1] >= $from)) {
+                    $errors[] = "Position: [{$label}] មានជួរជាន់គ្នាក្នុងទម្រង់ដែលអ្នកកំពុងបំពេញ (ឆ្នាំ {$from}–{$to})!";
+                }
+
+                $seen[$pid][] = [$from, $to];
+            }
+        }
+
+        return array_values(array_unique($errors));
+    }
+
+    // ---------- type ផ្សេង (tablet, leave, staff_transfer, ...) ----------
+    private function typeExistsErrors(string $type, ?int $ignoreGroupId = null): array
+    {
+        $hit = BundledRentalRate::where('type', $type)
+            // ->whereRaw('COALESCE(company_policy, 0) = ?', [(int) $policy])   // ← បើចង់ឱ្យ ១ ក្នុងមួយ company_policy: បើកបន្ទាត់នេះ ហើយបន្ថែម $policy ក្នុង parameter
+            ->when($ignoreGroupId, fn ($q) => $q->where('group_id', '!=', $ignoreGroupId))
+            ->orderBy('group_id')
+            ->first(['group_id', 'name']);
+
+        return $hit
+            ? ["Type [{$type}] មានទិន្នន័យរួចហើយ («{$hit->name}») មិនអាចបន្ថែមបានទៀតទេ!"]
+            : [];
+    }
+
+    // AJAX (Swal ក្នុងទំព័របញ្ជី) → JSON ; form ធម្មតា → redirect + Toastr
     private function destroyResponse(Request $request, int $code, string $message)
     {
         if ($request->expectsJson()) {
-            return response()->json(
-                ['status' => $code, 'message' => $message],
-                $code === 200 ? 200 : $code
-            );
+            return response()->json(['status' => $code, 'message' => $message], $code);
         }
-    
+
         $code === 200 ? Toastr::success($message, 'Success') : Toastr::error($message, 'Error');
-    
+
         return redirect()->back();
     }
 }

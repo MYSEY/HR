@@ -110,6 +110,8 @@ $(function () {
 
         const rateId = $.trim($("#rate_id").val()) || null;     // Edit = group_id
         const type   = $('.type_form', $form).val();
+        const company_policy = $(".company_policy", $form).val();
+        
         const name   = $.trim($('.set_name', $form).val());
         const posKey = rateId ? 'position_ids' : 'id_positions'; // Edit / Create ប្រើឈ្មោះផ្សេងគ្នា (ដូចកូដចាស់)
 
@@ -148,12 +150,19 @@ $(function () {
         let payload;
         if (rateId) {
             // Edit
-            payload = { "group_id": rateId, "name": name, "type": type, "rates": items };
+            payload = { 
+                "group_id": rateId, 
+                "name": name, 
+                "type": type, 
+                "company_policy": company_policy, 
+                "rates": items 
+            };
         } else {
             // Create: name និង type ជាប់ក្នុងគ្រប់ item (ដូចកូដចាស់)
-            payload = { "type": type, "datas": items.map(i => Object.assign({ "name": name, "type": type }, i)) };
+            payload = { 
+                "type": type, 
+                "datas": items.map(i => Object.assign({ "name": name, "type": type,  "company_policy": company_policy}, i)) };
         }
-
         $.ajax({
             type: "POST",
             url: (rateId && typeof updateUrl !== 'undefined') ? updateUrl : submitUrl,

@@ -110,8 +110,8 @@
                         <div class="bnd-head">
                             <span class="bnd-ticon {{ $toneOf($g['type']) }}">@include('bundled_rental_rates.type_icon', ['type' => $g['type'], 'size' => 22])</span>
                             <div class="bnd-title">
-                                <div class="bnd-name">@lang('lang.condition'): {{ $g['name'] }}</div>
-                                <span class="bnd-badge {{ $toneOf($g['type']) }}">@lang('lang.' . $g['type'])</span>
+                                <div class="bnd-name"> {{ $g['name'] }}</div>
+                                <span class="bnd-badge {{ $toneOf($g['type']) }}">@lang('lang.' . $g['type'])</span> <span>{{$g['company_policy'] == true ?  "yes" : "not"}} company policy</span>
                             </div>
                             <div class="bnd-act">
                                 @if ($permission->is_update == '1')
