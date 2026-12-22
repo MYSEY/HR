@@ -251,12 +251,53 @@ class UserController extends Controller
             return redirect()->back();
         }
     }
-    public function showDetailBirthday (Request $request){
-        $month = Carbon::now()->format('m');
-        $monthAdd = Carbon::now()->addDays(14)->format('m');
-        $data = User::whereIn('emp_status',['1','2','10','Probation'])
-        ->whereRaw('MONTH(date_of_birth) IN ('.$month.','.$monthAdd.')')->get();
-        return view('users.user_list_birthday',compact('data'));
+    public function showDetailBirthday(Request $request)
+    {
+        $today = Carbon::today();
+        $alertDays = 14;
+
+        $users = User::whereIn('emp_status', ['1', '2', '10', 'Probation'])
+            ->whereNotNull('date_of_birth')
+            ->get();
+
+        $data = $users
+            ->map(function ($user) use ($today, $alertDays) {
+                $dob = Carbon::parse($user->date_of_birth)->startOfDay();
+
+                $nextBirthday = $this->nextBirthdayForYear($dob, $today->year);
+                if ($nextBirthday->lt($today)) {
+                    $nextBirthday = $this->nextBirthdayForYear($dob, $today->year + 1);
+                }
+
+                $daysUntil = $today->diffInDays($nextBirthday, false);
+
+                if ($daysUntil < 0 || $daysUntil > $alertDays) {
+                    return null;
+                }
+
+                return [
+                    'user' => $user,
+                    'next_birthday' => $nextBirthday,
+                    'days_until_birthday' => $daysUntil,
+                ];
+            })
+            ->filter()
+            ->sortBy('days_until_birthday')
+            ->values();
+
+        return view('users.user_list_birthday', compact('data'));
+    }
+
+    private function nextBirthdayForYear(Carbon $dob, int $year): Carbon
+    {
+        $month = (int) $dob->format('m');
+        $day = (int) $dob->format('d');
+
+        if ($month === 2 && $day === 29 && !Carbon::create($year, 1, 1)->isLeapYear()) {
+            $day = 28;
+        }
+
+        return Carbon::create($year, $month, $day)->startOfDay();
     }
 
     /**
