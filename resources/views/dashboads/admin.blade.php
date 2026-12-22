@@ -645,19 +645,19 @@
             },
             dataType: "JSON",
             success: function(response) {
-            if (response.dataExpenseAsign) {
-                $(".expensePending").text(0);
-                if (response.dataExpenseAsign.pending) {
-                    $(".expensePending").text(response.dataExpenseAsign.pending);
+                if (response.dataExpenseAsign) {
+                    $(".expensePending").text(0);
+                    if (response.dataExpenseAsign.pending) {
+                        $(".expensePending").text(response.dataExpenseAsign.pending);
+                    }
+                    $(".expenseApproval").text(0);
+                    if (response.dataExpenseAsign.pending_approve) {
+                        $(".expenseApproval").text(response.dataExpenseAsign.pending_approve);
+                    }
                 }
-                $(".expenseApproval").text(0);
-                if (response.dataExpenseAsign.pending_approve) {
-                    $(".expenseApproval").text(response.dataExpenseAsign.pending_approve);
-                }
-            }
             
-                let totalStaff = response.totalStaff;
-                if (totalStaff.length > 0 ) {
+                let totalStaff = response.totalStaff || [];
+                if (totalStaff.length > 0) {
                     let total_female = 0;
                     let total_probatio = 0;
                     let total_fdc = 0;
@@ -666,124 +666,144 @@
                     let total_age_25 = 0;
                     let total_age_45 = 0;
                     let total_date_birthday = 0;
-                    let start_date = moment().format("MM-DD");
-                    let ent_date = moment().add(14, "days").format("MM-DD");
-                    let data_birthday =  [];
-                    totalStaff.map((emp) =>{
-                        if (emp.gender && emp.gender.name_english == "Female") {
-                            total_female++;
-                        } 
-                        if (emp.emp_status == "Probation") {
-                            total_probatio ++;
-                        } 
-                        if (emp.emp_status == "1" || emp.emp_status == "10") {
-                            total_fdc++;
+
+                    const alertDays = 14;
+                    const today = moment().startOf('day');
+                    let birthdayItems = [];
+
+                    const getNextBirthday = (dob, baseDay) => {
+                        let next = dob.clone().year(baseDay.year());
+                        if (dob.month() === 1 && dob.date() === 29 && !moment([baseDay.year()]).isLeapYear()) {
+                            next = moment([baseDay.year(), 1, 28]);
                         }
-                         
-                        if (emp.emp_status == "2") {
+                        if (next.isBefore(baseDay, 'day')) {
+                            const nextYear = baseDay.year() + 1;
+                            next = dob.clone().year(nextYear);
+                            if (dob.month() === 1 && dob.date() === 29 && !moment([nextYear]).isLeapYear()) {
+                                next = moment([nextYear, 1, 28]);
+                            }
+                        }
+                        return next;
+                    };
+
+                    const escapeHtml = (val) => String(val ?? '')
+                        .replace(/&/g, '&amp;')
+                        .replace(/</g, '&lt;')
+                        .replace(/>/g, '&gt;')
+                        .replace(/"/g, '&quot;')
+                        .replace(/'/g, '&#039;');
+
+                    totalStaff.forEach((emp) => {
+                        if (emp.gender && emp.gender.name_english === 'Female') {
+                            total_female++;
+                        }
+
+                        const status = String(emp.emp_status ?? '').trim();
+                        if (status === 'Probation') {
+                            total_probatio++;
+                        } else if (status === '1' || status === '10') {
+                            total_fdc++;
+                        } else if (status === '2') {
                             total_udc++;
                         }
 
-                        let date = moment().diff(emp.date_of_birth, 'years',false);
-                        if (date >= 18 && date <= 24) {
+                        const dob = moment(emp.date_of_birth).startOf('day');
+                        if (!dob.isValid()) {
+                            return;
+                        }
+
+                        const age = today.diff(dob, 'years', false);
+                        if (age >= 18 && age <= 24) {
                             total_age_18++;
-                        }
-                        if (date >= 25 && date <= 44) {
+                        } else if (age >= 25 && age <= 44) {
                             total_age_25++;
-                        }
-                        if (date >= 45 && date <= 60) {
+                        } else if (age >= 45 && age <= 60) {
                             total_age_45++;
                         }
 
-                        let date_birthday =  moment(emp.date_of_birth).format("MM-DD");
-                        if (date_birthday >= start_date && date_birthday <= ent_date) {
-                            data_birthday.push(emp);
+                        const nextBirthday = getNextBirthday(dob, today);
+                        const daysUntilBirthday = nextBirthday.diff(today, 'days');
+
+                        if (daysUntilBirthday >= 0 && daysUntilBirthday <= alertDays) {
+                            birthdayItems.push({
+                                emp,
+                                nextBirthday,
+                                daysUntilBirthday,
+                            });
                             total_date_birthday++;
                         }
                     });
-                    if (total_date_birthday == 0) {
+
+                    if (total_date_birthday === 0) {
                         $("#btn-more").hide();
+                    } else {
+                        $("#btn-more").show();
                     }
-                    const sortedAsc = data_birthday.sort((objA, objB) => {
-                        const monthA = Number(moment(objA.date_of_birth).format("MM"));
-                        const dayA = Number(moment(objA.date_of_birth).format("DD"));
-                        const monthB = Number(moment(objB.date_of_birth).format("MM"));
-                        const dayB = Number(moment(objB.date_of_birth).format("DD"));
 
-                        return monthA - monthB || dayA - dayB; // Sort by month first, then by day
+                    // តម្រៀបតាមថ្ងៃកំណើតជិតមកដល់មុន (គាំទ្រការឆ្លងឆ្នាំ)
+                    birthdayItems.sort((a, b) => a.nextBirthday.valueOf() - b.nextBirthday.valueOf());
+
+                    let div = "";
+                    birthdayItems.forEach(({ emp, nextBirthday }) => {
+                        const date_of_birth = nextBirthday.format("D-MMM-YYYY");
+                        const safeName = escapeHtml(emp.employee_name_en);
+                        const safeProfile = encodeURIComponent(emp.profile);
+
+                        const tag_a = emp.profile != null
+                            ? `<a href="#" class="avatar"><img alt="" src="{{asset('/uploads/images')}}/${safeProfile}"></a>`
+                            : `<a href="#" class="avatar"><img alt="" src="{{asset('admin/img/defuals/default-user-icon.png')}}"></a>`;
+
+                        div += `<div class="leave-info-box">
+                                    <div class="media d-flex align-items-center">
+                                        ${tag_a}
+                                        <div class="media-body flex-grow-1">
+                                            <div class="text-sm my-0">${safeName}</div>
+                                        </div>
+                                    </div>
+                                    <div class="row align-items-center mt-3">
+                                        <div class="col-6">
+                                            <h6 class="mb-0">${date_of_birth}</h6>
+                                            <span class="text-sm text-muted">@lang("lang.birthday")</span>
+                                        </div>
+                                        <div class="col-6 text-end">
+                                            <div>
+                                                <div class="balloon">
+                                                    <div><span class="color-span">☺</span></div>
+                                                    <div><span class="color-span">B</span></div>
+                                                    <div><span class="color-span">D</span></div>
+                                                    <div><span class="color-span">A</span></div>
+                                                    <div><span class="color-span">Y</span></div>
+                                                    <div><span class="color-span">!</span></div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>`;
                     });
 
-                    // const sortedAsc = data_birthday.sort(
-                    //     (objA, objB) => Number(moment(objA.date_of_birth).format("DD")) - Number(moment(objB.date_of_birth).format("DD")),
-                    // );
-                    var div = ""; 
-                    // var film = sortedAsc.filter((emp, idx) => idx < 3).map(emp => {
-                    var film = sortedAsc.map(emp => {
-                        let date_of_daymonth = moment(emp.date_of_birth).format("MM-DD");
-                        let current_year = moment().format("YYYY");
-                        let date_of_birth = moment(date_of_daymonth+'-'+current_year).format("D-MMM-YYYY");
-                        let tag_a = '';
-                        if (emp.profile != null) {
-                            tag_a = '<a href="#" class="avatar">'+
-                                        '<img alt="" src="{{asset("/uploads/images")}}/'+(emp.profile)+'">'+
-                                    '</a>';
-                        }else {
-                            tag_a = '<a href="#" class="avatar">'+
-                                    '<img alt="" src="{{asset("admin/img/defuals/default-user-icon.png")}}">'+
-                                '</a>';
-                        };
-                        div += '<div class="leave-info-box">'+
-                                    '<div class="media d-flex align-items-center">'+
-                                        (tag_a)+
-                                        '<div class="media-body flex-grow-1">'+
-                                            '<div class="text-sm my-0" >'+(emp.employee_name_en)+'</div>'+
-                                        '</div>'+
-                                    '</div>'+
-                                    '<div class="row align-items-center mt-3">'+
-                                        '<div class="col-6">'+
-                                            '<h6 class="mb-0">'+(date_of_birth)+'</h6>'+
-                                            '<span class="text-sm text-muted">@lang("lang.birthday")</span>'+
-                                        '</div>'+
-                                        '<div class="col-6 text-end">'+
-                                            '<div>'+
-                                                '<div class="balloon">'+
-                                                    '<div><span class="color-span">☺</span> </div>'+
-                                                    '<div><span class="color-span">B</span> </div>'+
-                                                    '<div><span class="color-span">D</span> </div>'+
-                                                    '<div><span class="color-span">A</span> </div>'+
-                                                    '<div><span class="color-span">Y</span> </div>'+
-                                                    '<div><span class="color-span">!</span> </div>'+
-                                                '</div>'+
-                                            '</div>'+
-                                            // '<span class="badge bg-inverse-danger">Happy Birthday <i style="font-size: 25px" class="fa fa-birthday-cake" aria-hidden="true"></i></span>'+
-                                        '</div>'+
-                                    '</div>'+
-                                '</div>';
-                    });
-                    
-                    $("#birthday-staff").append(div);
+                    $("#birthday-staff").empty().append(div);
 
                     $("#total-female").text(total_female);
                     $("#total-probation").text(total_probatio);
                     $("#total-fdc").text(total_fdc);
                     $("#total-udc").text(total_udc);
-                    $("#percantage-probation").text(Math.round((total_probatio / totalStaff.length)*100)+"%");
-                    $("#percantage-fdc").text(Math.round((total_fdc / totalStaff.length)*100)+"%");
-                    $("#percantage-udc").text(Math.round((total_udc / totalStaff.length)*100)+"%");
+                    $("#percantage-probation").text(Math.round((total_probatio / totalStaff.length) * 100) + "%");
+                    $("#percantage-fdc").text(Math.round((total_fdc / totalStaff.length) * 100) + "%");
+                    $("#percantage-udc").text(Math.round((total_udc / totalStaff.length) * 100) + "%");
 
-                    $("#total-age-18").text(total_age_18+" / "+ totalStaff.length);
-                    let colorage18 = (total_age_18 / totalStaff.length) *100;
-                    $('#progressbar-18').attr('aria-valuenow', total_age_18).css('width', colorage18+'%');
+                    $("#total-age-18").text(total_age_18 + " / " + totalStaff.length);
+                    let colorage18 = (total_age_18 / totalStaff.length) * 100;
+                    $('#progressbar-18').attr('aria-valuenow', total_age_18).css('width', colorage18 + '%');
                     $('#progressbar-18').attr('aria-valuemax', totalStaff.length);
 
-                    $("#total-age-25").text(total_age_25+" / "+totalStaff.length);
-                    let colorage25 = (total_age_25 / totalStaff.length) *100;
-                    $('#progressbar-25').attr('aria-valuenow', total_age_25).css('width', colorage25+'%');
+                    $("#total-age-25").text(total_age_25 + " / " + totalStaff.length);
+                    let colorage25 = (total_age_25 / totalStaff.length) * 100;
+                    $('#progressbar-25').attr('aria-valuenow', total_age_25).css('width', colorage25 + '%');
                     $('#progressbar-25').attr('aria-valuemax', totalStaff.length);
 
-                    $("#total-age-45").text(total_age_45+ " / "+ totalStaff.length);
-                    let colorage45 = (total_age_45 / totalStaff.length) *100;
-                    $('#progressbar-45').attr('aria-valuenow', total_age_45).css('width', colorage45+'%');
+                    $("#total-age-45").text(total_age_45 + " / " + totalStaff.length);
+                    let colorage45 = (total_age_45 / totalStaff.length) * 100;
+                    $('#progressbar-45').attr('aria-valuenow', total_age_45).css('width', colorage45 + '%');
                     $('#progressbar-45').attr('aria-valuemax', totalStaff.length);
 
                     $('#total-date-birthday').text(total_date_birthday);
